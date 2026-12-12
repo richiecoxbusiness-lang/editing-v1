@@ -9,12 +9,14 @@ export default function Home() {
         Drop a talking-head video. An agent cuts the dead air and bad takes, picks the hook, adds captions and
         zooms, and hands back a 9:16 video.
       </p>
-      <Link
-        href="/dashboard"
-        className="mt-8 rounded-lg bg-sky-500 px-5 py-2.5 font-semibold text-white hover:bg-sky-400"
-      >
-        Get started
-      </Link>
+      <div className="mt-8 flex items-center gap-4">
+        <Link href="/dashboard" className="rounded-lg bg-sky-500 px-5 py-2.5 font-semibold text-white hover:bg-sky-400">
+          Get started
+        </Link>
+        <Link href="/setup" className="text-sm text-neutral-400 hover:text-neutral-100">
+          Check setup
+        </Link>
+      </div>
     </main>
   );
 }

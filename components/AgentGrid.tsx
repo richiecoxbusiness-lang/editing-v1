@@ -1,40 +1,25 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { AgentRow } from "@/lib/db.types";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import { isWorking } from "./status";
 import { StatusBadge } from "./StatusBadge";
+import { usePoll } from "./usePoll";
 
 export type AgentCard = Pick<AgentRow, "id" | "title" | "status" | "status_detail" | "error" | "created_at">;
 
-/** One card per agent; statuses update live through Supabase Realtime. */
-export function AgentGrid({ initial, userId }: { initial: AgentCard[]; userId: string }) {
+/** One card per agent. Polls for status while any agent is working. */
+export function AgentGrid({ initial }: { initial: AgentCard[] }) {
   const [agents, setAgents] = useState(initial);
+  const anyWorking = agents.some((a) => isWorking(a.status));
 
-  useEffect(() => {
-    const supabase = supabaseBrowser();
-    const channel = supabase
-      .channel(`agents:${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "agents", filter: `user_id=eq.${userId}` },
-        (payload) => {
-          setAgents((prev) => {
-            if (payload.eventType === "DELETE") return prev.filter((a) => a.id !== (payload.old as AgentRow).id);
-            const row = payload.new as AgentRow;
-            const i = prev.findIndex((a) => a.id === row.id);
-            if (i === -1) return [row, ...prev];
-            const next = [...prev];
-            next[i] = { ...next[i], ...row };
-            return next;
-          });
-        },
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [userId]);
+  usePoll(
+    async () => {
+      const res = await fetch("/api/agents", { cache: "no-store" });
+      if (res.ok) setAgents((await res.json()).agents);
+    },
+    anyWorking ? 2000 : 10000,
+  );
 
   if (!agents.length) {
     return <p className="text-sm text-neutral-500">No agents yet. Drop a video above to start one.</p>;

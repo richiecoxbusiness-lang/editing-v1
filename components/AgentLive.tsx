@@ -1,41 +1,35 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { AgentRow, AgentStatus } from "@/lib/db.types";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import { usePoll } from "./usePoll";
 import { STATUS_LABEL, STATUS_STEPS, isWorking } from "./status";
 import { StatusBadge } from "./StatusBadge";
 
 type Live = Pick<AgentRow, "id" | "status" | "status_detail" | "error" | "current_version_id">;
 
-/** Live status for one agent. Refreshes the page when a new version lands. */
+/** Live status for one agent (polled). Refreshes the page when a new version lands. */
 export function AgentLive({ initial }: { initial: Live }) {
   const router = useRouter();
   const [agent, setAgent] = useState(initial);
   const [retrying, setRetrying] = useState(false);
   const lastVersion = useRef(initial.current_version_id);
 
-  useEffect(() => {
-    const supabase = supabaseBrowser();
-    const channel = supabase
-      .channel(`agent:${initial.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "agents", filter: `id=eq.${initial.id}` },
-        (payload) => {
-          const row = payload.new as AgentRow;
-          setAgent(row);
-          if (row.current_version_id !== lastVersion.current) {
-            lastVersion.current = row.current_version_id;
-            router.refresh();
-          }
-        },
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [initial.id, router]);
+  usePoll(
+    async () => {
+      const res = await fetch(`/api/agents/${initial.id}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const row: Live = (await res.json()).agent;
+      setAgent(row);
+      if (row.status !== "failed") setRetrying(false);
+      if (row.current_version_id !== lastVersion.current) {
+        lastVersion.current = row.current_version_id;
+        router.refresh();
+      }
+    },
+    2000,
+    isWorking(agent.status) || retrying,
+  );
 
   const stepIndex = STATUS_STEPS.indexOf(agent.status as AgentStatus);
 
@@ -64,6 +58,7 @@ export function AgentLive({ initial }: { initial: Live }) {
               setRetrying(true);
               const res = await fetch(`/api/agents/${agent.id}/retry`, { method: "POST" });
               if (!res.ok) setRetrying(false);
+              else setAgent((a) => ({ ...a, status: "queued", error: null, status_detail: "Waiting for a free agent slot" }));
             }}
             className="rounded-lg bg-neutral-100 px-3 py-1.5 text-sm font-semibold text-neutral-900 hover:bg-white disabled:opacity-50"
           >

@@ -1,8 +1,18 @@
 import { z } from "zod";
-import { enqueueAgentRun, jsonError } from "@/lib/agents";
-import { exists } from "@/lib/r2";
-import { supabaseAdmin } from "@/lib/supabase/admin";
-import { supabaseServer } from "@/lib/supabase/server";
+import { enqueueAgentRun, jsonError, withActor } from "@/lib/agents";
+import { exists } from "@/lib/files";
+
+/** List the actor's agents (the dashboard polls this). */
+export async function GET() {
+  return withActor(async ({ userId }, store) => {
+    const agents = await store.listAgents(userId);
+    return Response.json({
+      agents: agents.map(({ id, title, status, status_detail, error, created_at }) => ({
+        id, title, status, status_detail, error, created_at,
+      })),
+    });
+  });
+}
 
 const Body = z.object({
   assetId: z.string().uuid(),
@@ -11,41 +21,32 @@ const Body = z.object({
 
 /** Step 2 of an upload: create an agent for the uploaded footage and queue its run. */
 export async function POST(request: Request) {
-  const supabase = await supabaseServer();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return jsonError("Not signed in", 401);
+  return withActor(async ({ userId }, store) => {
+    const parsed = Body.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return jsonError("Bad request");
 
-  const parsed = Body.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return jsonError("Bad request");
+    const asset = await store.getAsset(userId, parsed.data.assetId);
+    if (!asset) return jsonError("Upload not found", 404);
+    if (!(await exists(asset.r2_key))) return jsonError("The upload did not finish. Please try again.");
 
-  // RLS: this only finds the asset if the user owns it.
-  const { data: asset } = await supabase.from("assets").select("*").eq("id", parsed.data.assetId).maybeSingle();
-  if (!asset) return jsonError("Upload not found", 404);
-  if (!(await exists(asset.r2_key))) return jsonError("The upload did not finish. Please try again.");
-
-  const admin = supabaseAdmin();
-  await admin.from("assets").update({ status: "ready" }).eq("id", asset.id);
-  const { data: agent, error } = await admin
-    .from("agents")
-    .insert({
-      user_id: auth.user.id,
+    await store.updateAsset(asset.id, { status: "ready" });
+    const agent = await store.createAgent({
+      user_id: userId,
       title: asset.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Untitled edit",
       source_asset_ids: [asset.id],
       note: parsed.data.note?.trim() || null,
       status: "queued",
-    })
-    .select("id")
-    .single();
-  if (error || !agent) return jsonError(error?.message ?? "Could not create agent", 500);
+    });
 
-  try {
-    await enqueueAgentRun(agent.id, auth.user.id);
-  } catch (e) {
-    await admin
-      .from("agents")
-      .update({ status: "failed", error: "Could not queue the edit. Please press retry." })
-      .eq("id", agent.id);
-    console.error(e);
-  }
-  return Response.json({ agentId: agent.id });
+    try {
+      await enqueueAgentRun(agent.id, userId);
+    } catch (e) {
+      console.error(e);
+      await store.updateAgent(agent.id, {
+        status: "failed",
+        error: `Could not queue the edit (${e instanceof Error ? e.message : "queue error"}). Press retry.`,
+      });
+    }
+    return Response.json({ agentId: agent.id });
+  });
 }
