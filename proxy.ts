@@ -1,8 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-/** Refreshes the Supabase session cookie and gates app routes behind sign-in. */
+/**
+ * AUTH_MODE=google: refresh the Supabase session cookie and gate app routes.
+ * AUTH_MODE=none (default): no sign-in, nothing to do.
+ */
 export async function proxy(request: NextRequest) {
+  if (process.env.AUTH_MODE !== "google") return NextResponse.next();
+
   let response = NextResponse.next({ request });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -21,7 +26,8 @@ export async function proxy(request: NextRequest) {
   const { data } = await supabase.auth.getUser();
 
   const path = request.nextUrl.pathname;
-  const isPublic = path === "/" || path.startsWith("/login") || path.startsWith("/auth");
+  const isPublic =
+    path === "/" || path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/setup");
   if (!data.user && !isPublic) {
     if (path.startsWith("/api/")) {
       return NextResponse.json({ error: "Not signed in" }, { status: 401 });

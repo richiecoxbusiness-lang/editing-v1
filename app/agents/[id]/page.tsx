@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AgentLive } from "@/components/AgentLive";
 import { AppHeader } from "@/components/AppHeader";
-import { requireUser } from "@/lib/supabase/server";
+import { requireActor } from "@/lib/page";
 
 export default async function AgentPage({
   params,
@@ -13,26 +13,21 @@ export default async function AgentPage({
 }) {
   const { id } = await params;
   const { version: versionParam } = await searchParams;
-  const { supabase, user } = await requireUser();
+  const { store, userId, email } = await requireActor();
 
-  const { data: agent } = await supabase.from("agents").select("*").eq("id", id).maybeSingle();
+  const agent = await store.getAgent(userId, id);
   if (!agent) notFound();
-
-  const [{ data: versions }, { data: messages }] = await Promise.all([
-    supabase
-      .from("versions")
-      .select("id,number,duration,created_at")
-      .eq("agent_id", id)
-      .order("number", { ascending: false }),
-    supabase.from("messages").select("id,role,content,version_id,created_at").eq("agent_id", id).order("created_at"),
+  const [versions, messages] = await Promise.all([
+    store.listVersions(userId, id),
+    store.listMessages(userId, id),
   ]);
   const shownId = versionParam ?? agent.current_version_id;
-  const shown = versions?.find((v) => v.id === shownId) ?? null;
+  const shown = versions.find((v) => v.id === shownId) ?? null;
   const videoUrl = shown ? `/api/agents/${id}/video?version=${shown.id}` : null;
 
   return (
     <>
-      <AppHeader email={user.email} />
+      <AppHeader email={email} />
       <main className="mx-auto grid max-w-6xl gap-8 px-6 py-8 lg:grid-cols-[minmax(0,420px)_1fr]">
         {/* Preview */}
         <section>
@@ -79,7 +74,7 @@ export default async function AgentPage({
           ) : null}
 
           <div className="space-y-3">
-            {(messages ?? []).map((m) => (
+            {messages.map((m) => (
               <div
                 key={m.id}
                 className={`rounded-xl p-4 text-sm leading-relaxed ${
@@ -91,7 +86,7 @@ export default async function AgentPage({
             ))}
           </div>
 
-          {versions && versions.length > 1 ? (
+          {versions.length > 1 ? (
             <div className="rounded-xl border border-neutral-800 p-4">
               <p className="mb-2 text-xs uppercase tracking-wide text-neutral-500">Versions</p>
               <div className="flex flex-wrap gap-2">

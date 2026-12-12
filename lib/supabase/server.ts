@@ -2,7 +2,6 @@ import "server-only";
 import type { Database } from "../db.types";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 
 /** Supabase client acting as the signed-in user (RLS applies). */
 export async function supabaseServer() {
@@ -23,12 +22,4 @@ export async function supabaseServer() {
       },
     },
   );
-}
-
-/** Returns the signed-in user or redirects to /login. */
-export async function requireUser() {
-  const supabase = await supabaseServer();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/login");
-  return { supabase, user: data.user };
 }
