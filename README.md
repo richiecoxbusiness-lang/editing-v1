@@ -6,6 +6,46 @@ side by side and never block the web app.
 
 > "Cutroom" is a placeholder name. Change it in `app/layout.tsx` and `components/AppHeader.tsx`.
 
+## Test the product on your computer (no Supabase, R2 or Trigger.dev)
+
+You need Node 20+, ffmpeg (`brew install ffmpeg` on Mac), and two keys in a file
+called `.env.local` in the project folder:
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+ELEVENLABS_API_KEY=...
+```
+
+Then:
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000, click **Get started**, drop a video. There's no
+sign-in. Everything is saved in a `.data/` folder: uploads, renders and the
+list of agents. Jobs run inside the app itself. Open http://localhost:3000/setup to see what is connected.
+
+To try the flow with no keys at all, run `FAKE_AI=1 npm run dev`. The captions
+will be made up, but upload, the agent, rendering, preview and download all
+run for real.
+
+Each service switches on when its keys are present:
+
+| Keys present | Used for | Without them |
+|---|---|---|
+| Supabase | database | `.data/db.json` |
+| R2 | file storage | `.data/files/` |
+| Trigger.dev | job queue | runs inside the app |
+| `AUTH_MODE=google` (+ Supabase anon key) | Google sign-in | no sign-in, single owner |
+
+**Vercel:** the Vercel site needs Supabase, R2 and Trigger.dev, because Vercel can't
+store files or render video. Until those are set up, test on your computer.
+
 ## How an edit works
 
 ```

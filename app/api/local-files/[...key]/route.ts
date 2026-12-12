@@ -23,12 +23,24 @@ async function resolve(ctx: Ctx) {
   }
 }
 
+/**
+ * Uploads arrive in chunks (?offset=<bytes>) because Next.js caps request bodies
+ * at 10 MB when a proxy is present. offset=0 starts the file; later chunks append.
+ */
 export async function PUT(request: Request, ctx: Ctx) {
   const file = await resolve(ctx);
   if (!file) return jsonError("Not found", 404);
   if (!request.body) return jsonError("Empty upload");
+  const offset = Number(new URL(request.url).searchParams.get("offset") ?? 0);
   await mkdir(/*turbopackIgnore: true*/ path.dirname(file), { recursive: true });
-  await pipeline(Readable.fromWeb(request.body as import("node:stream/web").ReadableStream), createWriteStream(/*turbopackIgnore: true*/ file));
+  if (offset > 0) {
+    const size = await stat(/*turbopackIgnore: true*/ file).then((s) => s.size, () => -1);
+    if (size !== offset) return jsonError(`Chunk out of order (have ${size} bytes, got offset ${offset})`, 409);
+  }
+  await pipeline(
+    Readable.fromWeb(request.body as import("node:stream/web").ReadableStream),
+    createWriteStream(/*turbopackIgnore: true*/ file, { flags: offset > 0 ? "a" : "w" }),
+  );
   return new Response(null, { status: 200 });
 }
 

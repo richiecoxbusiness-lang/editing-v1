@@ -26,7 +26,9 @@ export function UploadCard() {
       const up = await res.json();
       if (!res.ok) throw new Error(up.error ?? "Upload failed");
 
-      await putWithProgress(up.uploadUrl, file, (pct) => setStage({ kind: "uploading", pct }));
+      const onPct = (pct: number) => setStage({ kind: "uploading", pct });
+      if (up.uploadUrl.startsWith("/")) await putChunks(up.uploadUrl, file, onPct); // local storage
+      else await putWithProgress(up.uploadUrl, file, onPct); // straight to R2
 
       setStage({ kind: "starting" });
       const res2 = await fetch("/api/agents", {
@@ -110,6 +112,17 @@ export function UploadCard() {
       ) : null}
     </div>
   );
+}
+
+const CHUNK = 8 * 1024 * 1024;
+
+/** Local storage: upload in 8 MB pieces (Next.js caps request bodies at 10 MB). */
+async function putChunks(url: string, file: File, onPct: (pct: number) => void) {
+  for (let offset = 0; offset < file.size; offset += CHUNK) {
+    const res = await fetch(`${url}?offset=${offset}`, { method: "PUT", body: file.slice(offset, offset + CHUNK) });
+    if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+    onPct(Math.round((Math.min(offset + CHUNK, file.size) / file.size) * 100));
+  }
 }
 
 function putWithProgress(url: string, file: File, onPct: (pct: number) => void) {
